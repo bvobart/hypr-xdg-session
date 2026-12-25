@@ -262,11 +262,16 @@ class Rig:
 
     def quit_firefox(self):
         Marionette(self.port).call("Marionette:Quit", {"flags": ["eAttemptQuit"]})
-        assert self.firefox.wait(30) == 0, f"Firefox exited with {self.firefox.returncode}"
+        self.firefox_gone()
+        assert self.firefox.returncode == 0, f"Firefox exited with {self.firefox.returncode}"
 
     def crash_firefox(self):
         self.firefox.kill()
-        self.firefox.wait(30)
+        self.firefox_gone()
+
+    def firefox_gone(self):
+        # Now and then the graphics driver keeps a finished Firefox around for up to a minute.
+        self.firefox.wait(120)
 
     def exit_hyprland(self):
         self.dispatch("hl.dsp.exit()")
@@ -274,6 +279,10 @@ class Rig:
 
     def active_workspace(self):
         return str(json.loads(self.hyprctl("-j", "activeworkspace"))["id"])
+
+    def visible(self):
+        """What every monitor shows."""
+        return {m["name"]: (m["activeWorkspace"]["id"], m["specialWorkspace"]["name"]) for m in json.loads(self.hyprctl("-j", "monitors"))}
 
     def assert_alive(self):
         assert self.compositor.poll() is None, "Hyprland died"
@@ -297,10 +306,10 @@ class Rig:
 
 
 def restart_and_check(rig, layout):
-    active = rig.active_workspace()
+    visible = rig.visible()
     rig.start_firefox()
     assert (now := rig.places(len(layout))) == layout, f"got {now}"
-    assert rig.active_workspace() == active, "the visible workspace changed"
+    assert rig.visible() == visible, "a monitor shows another workspace"
 
 
 def test_quit(rig):
@@ -331,7 +340,7 @@ def test_logout_with_firefox_open(rig):
     rig.lay_out(LAYOUT)
     rig.wait_saved(LAYOUT)
     rig.exit_hyprland()
-    rig.firefox.wait(30)
+    rig.firefox_gone()
     rig.start_hyprland()
     restart_and_check(rig, LAYOUT)
 
@@ -367,7 +376,7 @@ def test_run_without_plugin_in_between(rig):
     rig.lay_out(LAYOUT)
     rig.wait_saved(LAYOUT)
     rig.exit_hyprland()
-    rig.firefox.wait(30)
+    rig.firefox_gone()
     rig.start_hyprland(plugin=False)
     rig.start_firefox()
     rig.places(len(LAYOUT))
@@ -402,14 +411,14 @@ def test_damaged_state_file(rig):
     rig.lay_out(LAYOUT)
     rig.wait_saved(LAYOUT)
     rig.exit_hyprland()
-    rig.firefox.wait(30)
+    rig.firefox_gone()
     good = rig.state.read_bytes()
     half_a_line = good[: good.rindex(b"\t")]
     rig.state.write_bytes(os.urandom(4096) + b"\ntoplevel\n\ntoplevel\tx\ty\tz\nsession\t99999999999999999999\ta\n" + good + half_a_line.splitlines()[-1])
     rig.start_hyprland()
     restart_and_check(rig, LAYOUT)
     rig.exit_hyprland()
-    rig.firefox.wait(30)
+    rig.firefox_gone()
     rig.state.write_bytes(b"")
     rig.start_hyprland()
     rig.start_firefox()
@@ -421,7 +430,7 @@ def test_expiry(rig):
     rig.lay_out({"Alpha": "3"})
     rig.wait_saved({"Alpha": "3"})
     rig.exit_hyprland()
-    rig.firefox.wait(30)
+    rig.firefox_gone()
     old, recent = str(int(time.time()) - 91 * 86400), str(int(time.time()) - 89 * 86400)
     records = [line.split("\t") for line in rig.state.read_text().splitlines()]
     for record in records:
