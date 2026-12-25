@@ -43,52 +43,75 @@ Restart Firefox once. From then on it names its windows, and they return from th
 
 ## Good to know
 
-- **Firefox has to start after the plugin**, see below.
+- **Start Firefox after the plugin.** If that went wrong, see
+  [below](#firefox-started-before-the-plugin).
 - A remembered workspace wins from your window rules.
 - Places are kept in `~/.local/state/hypr-xdg-session/sessions.tsv`, and forgotten when they have
   not been used for 90 days.
 - Remove the plugin once Hyprland supports the protocol itself.
 
-## Updates, and starting Firefox too early
+## Updating
 
-Firefox looks for the protocol only while it starts. If the plugin is not loaded at that moment,
-Firefox does not name its windows during that whole run, and forgets the names it had. Its windows
-then open on the active workspace. Loading the plugin afterwards does not change that for the
-Firefox that is already running.
+After an update of Hyprland or this plugin, run this before you log out. Firefox can stay open.
 
-**Updating Hyprland or the plugin.** Run `hyprpm update` right after the update, before you log out.
-Firefox can stay open: the loaded plugin keeps working, and the new one takes over when Hyprland
-restarts. If you forgot, Hyprland starts without the plugin and `hyprpm` shows a notification. Run
-`hyprpm update` then, before you start Firefox.
+```sh
+hyprpm update
+```
 
-**Starting Firefox together with Hyprland.** Let it wait for the plugins: use
-`hyprpm reload -n && firefox` as one command, not two separate ones. If the plugins cannot be loaded,
-Firefox does not start, and `hyprpm` shows why.
+The new version is used once Hyprland restarts.
 
-**Firefox did start too early?** Either put the windows back by hand; they are remembered again
-from the next start on, with the plugin loaded. Or, if you notice it right away, go back to the
-session from before, which Firefox still has a copy of:
+Forgot it? Then Hyprland starts without the plugin. Run `hyprpm update` before you start Firefox.
 
-1. Quit Firefox, and do not start it again yet: the next start replaces that copy.
-2. Load the plugin: `hyprpm update`, or `hyprpm reload` if it is up to date.
-3. In the profile folder of Firefox (listed on `about:profiles`):
+## Starting Firefox automatically
+
+Start it after the plugins, in one command:
+
+```sh
+hyprpm reload -n && firefox
+```
+
+## Firefox started before the plugin
+
+All its windows are now on one workspace. Loading the plugin does not help a Firefox that is already
+running, because it only looks for the plugin while it starts. There are two ways to fix it.
+
+### Put the windows back by hand
+
+1. Quit Firefox.
+2. Load the plugin:
 
    ```sh
-   cp sessionstore.jsonlz4 sessionstore.too-early.jsonlz4
+   hyprpm update
+   ```
+
+3. Start Firefox and move the windows to their workspaces. They are remembered from now on.
+
+### Or go back to the previous session
+
+This puts all windows back for you, but you lose the tabs you opened since. It only works as long as
+you have not started Firefox again.
+
+1. Open `about:profiles` in Firefox and copy the *Root Directory* of the profile that is in use.
+2. Quit Firefox.
+3. Load the plugin and put back the previous session:
+
+   ```sh
+   hyprpm update
+   cd "<Root Directory>"
+   cp sessionstore.jsonlz4 sessionstore.backup.jsonlz4
    cp sessionstore-backups/previous.jsonlz4 sessionstore.jsonlz4
    ```
 
 4. Start Firefox.
 
-This brings back the windows and tabs of that earlier session, so not the tabs you opened since. If
-Firefox crashed that time instead of quitting, the copy can be older.
+Not the session you expected? Quit Firefox and copy `sessionstore.backup.jsonlz4` back over
+`sessionstore.jsonlz4`.
 
 ## Development
 
 How it works is described at the top of
 [src/SessionManagement.hpp](src/SessionManagement.hpp), including what could be simpler inside
 Hyprland itself.
-
 
 `make` builds the plugin, `make check` runs the tests; see [tests/README.md](tests/README.md).
 
