@@ -10,6 +10,8 @@
 
 #include <glib.h>
 
+// Step numbers in this file refer to "The life of a window" at the top of SessionManagement.hpp.
+
 static std::filesystem::path stateFile() {
     const char* STATE = getenv("XDG_STATE_HOME");
     const char* HOME  = getenv("HOME");
@@ -34,6 +36,7 @@ static bool validUTF8(const char* s) {
 CSessionManagerGlobal::CSessionManagerGlobal(CSessionManagement& owner) :
     IWaylandProtocol(&xdg_session_manager_v1_interface, 1, "XDGSessionManagement"), m_owner(owner) {}
 
+// Called by libwayland when a client binds the global.
 void CSessionManagerGlobal::bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id) {
     m_owner.onBind(client, ver, id);
 }
@@ -67,6 +70,7 @@ void SToplevelSession::place(const SPlace& where) {
     Desktop::Rule::ruleEngine()->registerRule(SP<Desktop::Rule::IRule>{rule});
 }
 
+// Step 9, or earlier when the window is not going to open. Safe to call when there is no rule.
 void SToplevelSession::stopPlacing() {
     if (!rule)
         return;
@@ -76,6 +80,8 @@ void SToplevelSession::stopPlacing() {
     rule.reset();
 }
 
+// Offer the global, and follow the events that tell where windows are: one opened, or one moved to another
+// workspace. Giving a workspace another number sends neither, so that is only noticed at the next move.
 void CSessionManagement::start() {
     m_store.load(stateFile());
     m_running = true;
@@ -105,6 +111,8 @@ void CSessionManagement::stop() {
     m_globals.back()->removeGlobal();
 }
 
+// The pattern for all three kinds of objects below: keep the resource in a list, and drop it both when the
+// client destroys it and when the client disconnects.
 void CSessionManagement::onBind(wl_client* client, uint32_t version, uint32_t id) {
     const auto MANAGER = m_managers.emplace_back(makeShared<CXdgSessionManagerV1>(client, version, id));
     if (!MANAGER->resource()) {
@@ -119,6 +127,7 @@ void CSessionManagement::onBind(wl_client* client, uint32_t version, uint32_t id
     MANAGER->setGetSession([this](CXdgSessionManagerV1* r, uint32_t id, xdgSessionManagerV1Reason reason, const char* sessionID) { onGetSession(r, id, reason, sessionID); });
 }
 
+// Steps 1 and 5: a client asks for a new session, or for one from an earlier run.
 void CSessionManagement::onGetSession(CXdgSessionManagerV1* manager, uint32_t id, uint32_t reason, const char* sessionID) {
     if (reason < XDG_SESSION_MANAGER_V1_REASON_LAUNCH || reason > XDG_SESSION_MANAGER_V1_REASON_SESSION_RESTORE) {
         manager->error(XDG_SESSION_MANAGER_V1_ERROR_INVALID_REASON, "invalid reason");
@@ -146,6 +155,7 @@ void CSessionManagement::onGetSession(CXdgSessionManagerV1* manager, uint32_t id
         }
     }
 
+    // Callbacks hold a weak pointer: the object owns them, so a strong one would keep it alive forever.
     const auto SESSION = m_sessions.emplace_back(makeShared<SSession>());
     SESSION->id        = KNOWN ? sessionID : m_store.createSession();
     SESSION->resource  = makeShared<CXdgSessionV1>(manager->client(), manager->version(), id);
@@ -180,6 +190,8 @@ void CSessionManagement::onGetSession(CXdgSessionManagerV1* manager, uint32_t id
     }
 }
 
+// Steps 2 and 6: a client names one of its windows. First the errors that the specification prescribes,
+// then create the object, then either prepare the place of the window or start remembering it.
 void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_resource* toplevelResource, const std::string& name, bool restore) {
     const auto TOPLEVEL = CXDGToplevelResource::fromResource(toplevelResource);
     const auto KEY      = CStore::Key{session->id, name};
@@ -230,6 +242,7 @@ void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_res
     if (const auto PLACE = m_store.place(KEY); restore && PLACE) {
         T->place(*PLACE);
         saveSoon(); // marks it as used, also if it never moves again
+        // Step 7. This signal fires on every commit, and the event must be sent once.
         T->initialCommit = TOPLEVEL->m_owner->m_events.commit.listen([t = T.get()] {
             if (std::exchange(t->restoredSent, true))
                 return;
@@ -241,6 +254,8 @@ void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_res
     track(*T);
 }
 
+// The client says that a window will not come back, so forget it. The only way to lose a place besides
+// expiring and removing the whole session. The window itself stays open, and its object becomes inert.
 void CSessionManagement::onRemoveToplevel(SP<SSession> session, const std::string& name) {
     if (session->inert)
         return;
@@ -254,6 +269,8 @@ void CSessionManagement::onRemoveToplevel(SP<SSession> session, const std::strin
     saveSoon();
 }
 
+// The place moves along to the new name. xdg_toplevel_session_v1 has no errors of its own, so these are
+// sent on the session, where the protocol defines them.
 void CSessionManagement::onRename(SToplevelSession* toplevelSession, const std::string& name) {
     if (!live(*toplevelSession))
         return;
@@ -271,6 +288,8 @@ void CSessionManagement::onRename(SToplevelSession* toplevelSession, const std::
     saveSoon();
 }
 
+// Step 2. The window can be in any state: not open yet, in which case onWindowOpen() records its place,
+// or open for a while, in which case no event is coming and it has to be recorded now.
 void CSessionManagement::track(const SToplevelSession& toplevelSession) {
     m_store.add({toplevelSession.session->id, toplevelSession.name});
     saveSoon();
@@ -282,6 +301,8 @@ bool CSessionManagement::live(const SToplevelSession& toplevelSession) {
     return toplevelSession.toplevel && toplevelSession.session && !toplevelSession.session->inert;
 }
 
+// Step 3. Called for every window of every app, so most calls find no match and do nothing. The monitor is
+// stored too, for a workspace that no longer exists in the next run.
 void CSessionManagement::record(PHLWINDOW window, PHLWORKSPACE workspace) {
     if (!workspace)
         return;
@@ -315,6 +336,7 @@ void CSessionManagement::saveSoon() {
     });
 }
 
+// Also marks all windows that are in use, so that a window that never moves does not expire.
 void CSessionManagement::save() {
     m_savePending = false;
     if (!m_running)

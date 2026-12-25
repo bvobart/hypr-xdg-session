@@ -33,6 +33,7 @@ static std::string escape(const std::string& s) {
     return out;
 }
 
+// The reverse of escape(), for a whole line. An escaped tab does not split a field.
 static std::vector<std::string> splitRecord(const std::string& line) {
     std::vector<std::string> fields(1);
     for (size_t i = 0; i < line.size(); ++i) {
@@ -104,6 +105,7 @@ bool CStore::hasSession(const std::string& session) const {
     return m_sessions.contains(session);
 }
 
+// The id has to be hard to guess: whoever knows it can take over the session.
 std::string CStore::createSession() {
     std::random_device random;
     std::string        id;
@@ -122,6 +124,7 @@ bool CStore::has(const Key& key) const {
     return S != m_sessions.end() && S->second.toplevels.contains(key.second);
 }
 
+// A window that was named but never opened is known, but has no place yet.
 std::optional<SPlace> CStore::place(const Key& key) const {
     if (!has(key))
         return std::nullopt;
@@ -146,6 +149,7 @@ void CStore::remove(const Key& key) {
         S->second.toplevels.erase(key.second);
 }
 
+// Moves the record itself, so place and last use stay as they are.
 void CStore::rename(const Key& key, const std::string& name) {
     auto node = m_sessions[key.first].toplevels.extract(key.second);
     if (!node)
