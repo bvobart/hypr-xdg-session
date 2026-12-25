@@ -125,12 +125,14 @@ class Rig:
         self.dir = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
         self.starts = 0
         self.profile = self.dir / "profile"
+        self.plugin = self.dir / "plugin.so"
         self.state = self.dir / "state/hypr-xdg-session/sessions.tsv"
         self.processes = []
         self.compositor = self.firefox = self.bus = None
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
         self.profile.mkdir()
+        self.install_plugin()
         (self.dir / "hyprland.lua").write_text(HYPRLAND_CONFIG)
         (self.profile / "user.js").write_text(
             "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in {**FIREFOX_PREFS, "marionette.port": self.port}.items())
@@ -180,8 +182,13 @@ class Rig:
         self.bus = self.spawn("dbus-daemon", "--session", "--nofork", f"--address=unix:path={self.runtime}/bus", log="dbus.log")
         wait_for("D-Bus", lambda: (self.runtime / "bus").exists())
 
+    def install_plugin(self):
+        """The way hyprpm does it: a new file under the same name, also while the old one is loaded."""
+        self.plugin.unlink(missing_ok=True)
+        shutil.copy(PLUGIN, self.plugin)
+
     def load_plugin(self):
-        assert self.hyprctl("plugin", "load", str(PLUGIN)).strip() == "ok", "plugin did not load"
+        assert self.hyprctl("plugin", "load", str(self.plugin)).strip() == "ok", "plugin did not load"
 
     def hyprctl(self, *args):
         signature = next(self.runtime.glob("hypr/*")).name
@@ -230,15 +237,16 @@ class Rig:
                 result[title] = (address, monitors.get(c["monitor"]), c["address"])
         return result
 
-    def places(self, count):
-        windows = wait_for(f"{count} windows", lambda: len(w := self.windows()) == count and w)
+    def places(self, titles):
+        """Title -> workspace, once exactly these windows are open and have loaded their page."""
+        windows = wait_for(f"windows {', '.join(titles)}", lambda: (w := self.windows()).keys() == set(titles) and w)
         return {title: window[0] for title, window in windows.items()}
 
     def lay_out(self, layout, stock_gtk=False):
         for title in layout:
             self.open_window(title, stock_gtk)
         self.move(layout)
-        assert self.places(len(layout)) == layout
+        assert self.places(layout) == layout
 
     def move(self, layout):
         windows = self.windows()
@@ -308,7 +316,7 @@ class Rig:
 def restart_and_check(rig, layout):
     visible = rig.visible()
     rig.start_firefox()
-    assert (now := rig.places(len(layout))) == layout, f"got {now}"
+    assert (now := rig.places(layout)) == layout, f"got {now}"
     assert rig.visible() == visible, "a monitor shows another workspace"
 
 
@@ -379,28 +387,47 @@ def test_run_without_plugin_in_between(rig):
     rig.firefox_gone()
     rig.start_hyprland(plugin=False)
     rig.start_firefox()
-    rig.places(len(LAYOUT))
+    rig.places(LAYOUT)
     rig.quit_firefox()
     rig.exit_hyprland()
     rig.start_hyprland()
     rig.start_firefox()
-    rig.places(len(LAYOUT))
+    rig.places(LAYOUT)
     rig.move(LAYOUT)
     rig.quit_firefox()
     restart_and_check(rig, LAYOUT)
 
 
-def test_reload_while_running(rig):
-    """What happens to windows while the plugin is unloaded is noticed when it is loaded again."""
+def test_recovery_after_run_without_plugin(rig):
+    """The steps from the README: Firefox's copy of the session before still has the names."""
+    rig.start_hyprland()
+    rig.lay_out(LAYOUT)
+    rig.quit_firefox()
+    rig.exit_hyprland()
+    rig.start_hyprland(plugin=False)
+    rig.start_firefox()
+    assert set(rig.places(LAYOUT).values()) == {rig.active_workspace()}
+    rig.load_plugin()
+    rig.quit_firefox()
+    shutil.copy(rig.profile / "sessionstore-backups/previous.jsonlz4", rig.profile / "sessionstore.jsonlz4")
+    restart_and_check(rig, LAYOUT)
+
+
+def test_update_while_running(rig):
+    """Firefox stays open while the plugin is updated, and later reloaded."""
     rig.start_hyprland()
     rig.lay_out(LAYOUT)
     rig.wait_saved(LAYOUT)
-    assert rig.hyprctl("plugin", "unload", str(PLUGIN)).strip() == "ok"
+    rig.install_plugin()
+    layout = LAYOUT | {"Beta": "7"}
+    rig.move({"Beta": "7"})
+    rig.wait_saved(layout)
+    assert rig.hyprctl("plugin", "unload", str(rig.plugin)).strip() == "ok"
     rig.open_window("Zeta")
     changes = {"Zeta": "5", "Alpha": "6"}
     rig.move(changes)
-    rig.load_plugin()
-    layout = LAYOUT | changes
+    rig.load_plugin()  # has to notice what happened in between
+    layout |= changes
     rig.wait_saved(layout)
     rig.quit_firefox()
     restart_and_check(rig, layout)
@@ -422,7 +449,7 @@ def test_damaged_state_file(rig):
     rig.state.write_bytes(b"")
     rig.start_hyprland()
     rig.start_firefox()
-    assert set(rig.places(len(LAYOUT)).values()) == {rig.active_workspace()}
+    assert set(rig.places(LAYOUT).values()) == {rig.active_workspace()}
 
 
 def test_expiry(rig):
@@ -460,7 +487,7 @@ def control(rig, plugin, stock_gtk):
     rig.lay_out(LAYOUT, stock_gtk)
     rig.quit_firefox()
     rig.start_firefox(stock_gtk=stock_gtk)
-    assert set(rig.places(len(LAYOUT)).values()) == {rig.active_workspace()}
+    assert set(rig.places(LAYOUT).values()) == {rig.active_workspace()}
 
 
 def test_control_without_plugin(rig):
