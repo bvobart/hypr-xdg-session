@@ -56,4 +56,4 @@ Restart Firefox once. From then on it names its windows, and they return from th
 
 `make` builds the plugin, `make check` runs the tests; see [tests/README.md](tests/README.md).
 
-Written with the help of AI (Claude), and tested against real Firefox.
+Inspired by my long-time frustration at Firefox not restoring its windows across workspaces correctly, written by AI (OmO + Claude Opus 5.6), and tested against real Firefox.
