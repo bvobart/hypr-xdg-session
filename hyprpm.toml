@@ -1,0 +1,9 @@
+[repository]
+name = "hypr-xdg-session"
+authors = ["Bart van Oort"]
+
+[hypr-xdg-session]
+description = "Puts windows back on their workspaces when an app restarts (xdg-session-management-v1)"
+authors = ["Bart van Oort"]
+output = "hypr-xdg-session.so"
+build = ["make all"]
