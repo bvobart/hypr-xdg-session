@@ -12,7 +12,8 @@
 //   toplevel <last used>  <session id>  <toplevel name>  <workspace>  <monitor>
 // Names come from clients and may contain anything, so tabs, newlines and backslashes are escaped.
 
-// Clients do not reliably tell which windows are gone for good, so unused records expire.
+// Clients do not reliably tell which windows are gone for good. The protocol has remove_toplevel for it,
+// but Firefox does not send it. So records that were not used for a long time expire, when loading.
 static constexpr int64_t EXPIRE_AFTER_SECONDS = 90LL * 24 * 60 * 60;
 
 static int64_t now() {
@@ -51,6 +52,7 @@ void CStore::load(const std::filesystem::path& file) {
     m_sessions.clear();
 
     const int64_t OLDEST = now() - EXPIRE_AFTER_SECONDS;
+    // Skip what does not parse. A damaged file costs at most some places, never the compositor.
     std::ifstream in(file);
     std::string   line;
     while (std::getline(in, line)) {

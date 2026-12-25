@@ -16,13 +16,14 @@ struct SPlace {
     bool        operator==(const SPlace&) const = default;
 };
 
-// Remembers the place of every named toplevel of every session, in one text file.
+// Remembers the place of every named toplevel of every session, in one text file. Knows nothing about
+// Wayland or Hyprland, and does not write by itself: CSessionManagement decides when to save.
 class CStore {
   public:
     using Key = std::pair<std::string, std::string>; // session id, toplevel name
 
     void                  load(const std::filesystem::path& file);
-    bool                  save(const std::set<Key>& inUse);
+    bool                  save(const std::set<Key>& inUse); // toplevels in use now do not expire
 
     bool                  hasSession(const std::string& session) const;
     std::string           createSession();

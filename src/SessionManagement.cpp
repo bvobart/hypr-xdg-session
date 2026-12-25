@@ -43,8 +43,11 @@ SToplevelSession::~SToplevelSession() {
 }
 
 // Hyprland places windows through its window rules, so let it: a rule for just this window handles
-// monitors, special workspaces and missing workspaces, and does not switch the visible workspace.
-// A rule can only pick out one window that is not open yet by its xdg tag, so lend it one.
+// monitors, special workspaces and missing workspaces, and with "silent" it does not switch the visible
+// workspace. The rule is registered last, so it wins from the rules of the user.
+//
+// Of all properties a rule can match, only the xdg tag can be set from here and picks out one window
+// before it is open. So lend the window a unique tag, and give back its own in stopPlacing().
 void SToplevelSession::place(const SPlace& where) {
     static uint64_t counter = 0;
     const auto      TAG     = std::format("hypr-xdg-session-{}", ++counter);
@@ -54,6 +57,8 @@ void SToplevelSession::place(const SPlace& where) {
 
     auto windowRule = makeShared<Desktop::Rule::CWindowRule>(TAG);
     windowRule->registerMatch(Desktop::Rule::RULE_PROP_XDG_TAG, TAG);
+    // Only matters when the workspace does not exist anymore: it is then created on this monitor. An
+    // existing workspace, or one that is bound to a monitor, keeps its own.
     if (!where.monitor.empty())
         (void)windowRule->addEffect(Desktop::Rule::WINDOW_RULE_EFFECT_MONITOR, where.monitor + " silent");
     (void)windowRule->addEffect(Desktop::Rule::WINDOW_RULE_EFFECT_WORKSPACE, where.workspace + " silent");
@@ -87,8 +92,10 @@ void CSessionManagement::start() {
     }
 }
 
-// Clients keep their objects when the plugin is unloaded, and would be disconnected if these
-// vanished. So only stop acting on them; the library itself stays in memory (see the Makefile).
+// Clients keep their objects when the plugin is unloaded. If those were destroyed here, the next request
+// on one of them would be a protocol error, and Firefox would lose all its windows. So only stop acting
+// on them. Their callbacks have to stay valid too, so the library stays in memory (see the Makefile),
+// and start() picks up the same objects if the plugin is loaded again.
 void CSessionManagement::stop() {
     save();
     m_running = false;
@@ -122,8 +129,11 @@ void CSessionManagement::onGetSession(CXdgSessionManagerV1* manager, uint32_t id
         return;
     }
 
+    // An unknown id is not an error: the client gets a new session, as if it had not passed one.
     const bool KNOWN = sessionID && m_store.hasSession(sessionID);
     if (KNOWN) {
+        // The last client to ask gets the session, for example when an app is started again while its
+        // previous process has not disconnected yet.
         for (const auto& other : m_sessions) {
             if (other->inert || other->id != sessionID)
                 continue;
@@ -174,6 +184,9 @@ void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_res
     const auto TOPLEVEL = CXDGToplevelResource::fromResource(toplevelResource);
     const auto KEY      = CStore::Key{session->id, name};
 
+    // add_toplevel and restore_toplevel differ in two ways. Adding needs a name that is new to the session,
+    // while restoring an unknown name is fine and does the same as adding it. And restoring has to happen
+    // before the first commit, or the window would already have been placed.
     if (!session->inert) {
         if (!validUTF8(name.c_str())) {
             session->resource->error(XDG_SESSION_V1_ERROR_INVALID_NAME, "toplevel name is not valid UTF-8");
@@ -210,6 +223,7 @@ void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_res
     T->resource->setOnDestroy(DROP);
     T->resource->setRename([this, t = T.get()](CXdgToplevelSessionV1* r, const char* name) { onRename(t, name); });
 
+    // The client has to get its object in any case, but an inert one does nothing.
     if (!live(*T) || !m_running)
         return;
 
@@ -224,7 +238,6 @@ void CSessionManagement::onAddToplevel(SP<SSession> session, uint32_t id, wl_res
         return;
     }
 
-    // An app may name a window long after opening it, so note where it is by now.
     track(*T);
 }
 
@@ -281,6 +294,8 @@ void CSessionManagement::record(PHLWINDOW window, PHLWORKSPACE workspace) {
     }
 }
 
+// The rule has done its work. Record the outcome as well: the window may have ended up elsewhere, for
+// example because its workspace could not be created.
 void CSessionManagement::onWindowOpen(PHLWINDOW window) {
     for (const auto& t : m_toplevels) {
         if (t->toplevel && t->toplevel->m_window == window)
@@ -289,7 +304,8 @@ void CSessionManagement::onWindowOpen(PHLWINDOW window) {
     record(window, window->m_workspace);
 }
 
-// Several windows often change at once; write the file once for all of them.
+// Write on every change instead of on exit, so a crash of the compositor loses nothing. Several windows
+// often change at once, so wait for the end of this event loop iteration and write the file once.
 void CSessionManagement::saveSoon() {
     if (!m_running || std::exchange(m_savePending, true))
         return;
