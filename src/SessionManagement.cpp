@@ -3,7 +3,6 @@
 #include <hyprland/src/desktop/rule/Engine.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
 #include <hyprland/src/event/EventBus.hpp>
-#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/protocols/XDGShell.hpp>
 #include <hyprland/src/workspace/HLWorkspace.hpp>
@@ -330,10 +329,15 @@ void CSessionManagement::onWindowOpen(PHLWINDOW window) {
 void CSessionManagement::saveSoon() {
     if (!m_running || std::exchange(m_savePending, true))
         return;
-    g_pEventLoopManager->doLater([this] {
-        if (m_savePending)
-            save();
-    });
+    const auto DISPLAY = wl_global_get_display(m_globals.back()->getGlobal());
+    wl_event_loop_add_idle(
+        wl_display_get_event_loop(DISPLAY),
+        [](void* data) {
+            const auto SELF = static_cast<CSessionManagement*>(data);
+            if (SELF->m_savePending)
+                SELF->save();
+        },
+        this);
 }
 
 // Also marks all windows that are in use, so that a window that never moves does not expire.
