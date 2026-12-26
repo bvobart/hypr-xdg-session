@@ -13,7 +13,8 @@ and KDE Plasma support it, Hyprland does not yet
   does not change.
 - Numbered, named and special workspaces, on any monitor.
 - Survives a crash of the app and a restart of Hyprland.
-- Nothing to configure, and nothing specific to one app: every app that uses the protocol works.
+- Nothing to configure, and nothing specific to one app. Other apps that use the protocol should work
+  too, but only Firefox has been tested.
 
 It restores the workspace and its monitor. It does not restore size, position or the order of
 windows within a workspace, and it does not start apps.
