@@ -6,4 +6,5 @@ authors = ["Bart van Oort"]
 description = "Puts windows back on their workspaces when an app restarts (xdg-session-management-v1)"
 authors = ["Bart van Oort"]
 output = "hypr-xdg-session.so"
+since_hyprland = 7978 # 0.57.0
 build = ["make all"]
