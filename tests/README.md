@@ -12,7 +12,7 @@ logouts, `client.c` checks the protocol, including its errors.
 
 | Variable | Meaning |
 |---|---|
-| `GDK_DIR` | Directory with a `libgdk-3.so.0` that has the change Firefox needs, if the installed one does not. Also enables the test that windows are *not* restored with the installed one |
+| `GDK_DIR` | Directory with a `libgdk-3.so.0` that has the change Firefox needs, if the installed one does not. With the [workaround](../firefox-gdk/README.md) that is `~/.local/lib/firefox-gdk`. Also enables the test that windows are *not* restored with the installed one |
 | `FIREFOX` | Firefox binary, default `/usr/lib/firefox/firefox` |
 | `JOBS` | Tests to run at the same time, default 4 |
 
