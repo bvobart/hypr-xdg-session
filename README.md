@@ -20,26 +20,41 @@ windows within a workspace, and it does not start apps.
 
 ## Requirements
 
-- Hyprland 0.57
-- For Firefox: version 162 or later, "Open previous windows and tabs" switched on, and a GTK3 with
-  [this change](https://gitlab.gnome.org/GNOME/gtk/-/commit/edc9d508c3227d96de1e34aa3d5808a255f0e10b).
-  It is not in GTK 3.24.52, the latest release; some distributions, such as Fedora, add it
-  themselves. To check, this must find a match:
+- Hyprland 0.57 or later. Tested with 0.57.2.
+
+For Firefox also:
+
+- Firefox 162 or later, with *Settings > General > Open previous windows and tabs* switched on.
+- A GTK3 with [this change](https://gitlab.gnome.org/GNOME/gtk/-/commit/edc9d508c3227d96de1e34aa3d5808a255f0e10b),
+  which is not in a GTK3 release yet. Some distributions, such as Fedora, add it themselves. You have it
+  if this finds a match (the path differs per distribution):
 
   ```sh
   grep xdg-toplevel-realized /usr/lib/libgdk-3.so.0
   ```
 
+  **On Arch Linux you do not have it yet.** Use the [workaround](firefox-gdk/README.md).
+
 ## Install
 
-```sh
-hyprpm add <address of this repository>
-hyprpm enable hypr-xdg-session
-```
+1. Install the plugin:
 
-and load the plugins when Hyprland starts, with `hyprpm reload -n` in your config.
+   ```sh
+   hyprpm add https://github.com/bvobart/hypr-xdg-session
+   hyprpm enable hypr-xdg-session
+   hyprpm reload
+   ```
 
-Restart Firefox once. From then on it names its windows, and they return from the next restart.
+2. Load your plugins when Hyprland starts, if you do not do that yet. In `hyprland.lua`:
+
+   ```lua
+   hl.on("hyprland.start", function()
+       hl.exec_cmd("hyprpm reload -n")
+   end)
+   ```
+
+3. Restart Firefox, and put your windows where you want them. From the next restart on they return
+   there.
 
 ## Good to know
 

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Starts Firefox with the private libgdk from install.sh, as long as that is needed and fits.
+private=$HOME/.local/lib/firefox-gdk/libgdk-3.so.0
+system=/usr/lib/libgdk-3.so.0
+
+say() {
+    notify-send -a Firefox "Firefox window restore" "$1" &
+}
+
+if grep -q xdg-toplevel-realized "$system"; then
+    say "GTK now has the fix itself, so the workaround can go: rm -r ~/.local/lib/firefox-gdk ~/.local/share/applications/firefox.desktop"
+elif [ "$(basename "$(readlink -f "$private")")" = "$(basename "$(readlink -f "$system")")" ]; then
+    export LD_LIBRARY_PATH="${private%/*}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+else
+    say "GTK was updated. Run firefox-gdk/install.sh of hypr-xdg-session again to get windows back on their workspaces."
+fi
+
+exec /usr/lib/firefox/firefox "$@"
